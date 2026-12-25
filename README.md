@@ -3,9 +3,17 @@
 A small web app that loads traffic sensor data, works out the status of each intersection,
 and helps an operator decide what to handle first.
 
+## What you see
+
+- **Handle first:** the most urgent intersection, for all cities or the one you pick, and why.
+- **Ranked list:** every intersection, most urgent first, with its wait drawn against the 35 s and 60 s limits. Filter by city or status.
+- **Ask about the current data:** questions such as "Which intersection in Phoenix should I handle first, and why?"
+- **Add a detection:** the list updates at once, without a restart.
+- **Sensor data quality:** how many CSV rows were accepted and rejected, and the reason for each rejection.
+
 ## Run it
 
-Needs Python 3.11 or newer.
+Needs Python 3.11 or newer. Clone or download this repository, open a terminal in its folder, then:
 
 ```bash
 python3 -m venv .venv
@@ -14,7 +22,7 @@ pip install -r requirements.txt
 uvicorn app:app
 ```
 
-Open http://127.0.0.1:8000.
+Open http://127.0.0.1:8000. With the supplied data, INT-1 (Main St & 1st Ave) should be first, with a 66.06 s wait.
 
 **AI answers (optional).** Without a key the question box shows a ranked list instead.
 To turn AI answers on, create a free Google Gemini key in [Google AI Studio](https://aistudio.google.com),
@@ -71,7 +79,7 @@ curl -X POST http://127.0.0.1:8000/api/detections -H 'Content-Type: application/
 - **Filters:** an unknown city returns an empty list, an unknown status returns 400.
 - **Dashboard:** "Handle first" follows the city filter but not the status filter. Bars share one scale, capped at 150 s, so one extreme reading does not flatten the rest.
 - **AI model:** `gemini-3.5-flash-lite`. It has a free tier and answered in about a second; `gemini-3.8-flash` and `gemini-3.6-flash` were overloaded or took longer than 8 seconds when tried.
-- **Slow AI:** after 8 seconds, with no retries, the operator gets the ranked list.
+- **AI slow or failing:** after 8 seconds, or on any error, with no retries, the operator gets the ranked list.
 
 ## Known limitations
 
@@ -80,14 +88,15 @@ curl -X POST http://127.0.0.1:8000/api/detections -H 'Content-Type: application/
 - A valid detection with a far-future timestamp moves "now" and turns the other intersections into `NO_DATA`. The rules define "now" this way, so it is accepted.
 - An open dashboard refreshes after its own changes, not when someone else adds a detection.
 - There is no login, so anyone who can reach the app can add data and use up the AI key's free quota.
-- The automated tests use a stand-in for Gemini. Ten questions were also checked by hand against the live service, including ones the data cannot answer.
-- The free tier has request limits. When they are reached, the operator gets the ranked list.
+- The automated tests use a stand-in for Gemini. Ten questions were also tried on the live service, including ones the data cannot answer, and all ten answers were correct.
+- No automated tests cover the dashboard page. It was checked in Chrome.
+- The free tier has request limits and is sometimes overloaded. The operator then gets the ranked list; asking again often works.
 - The fallback recognises only city names, intersection names and IDs. It says it may not answer the question.
 
 ## Short answers
 
 **How did you make sure the AI feature does not invent facts?**
-Gemini receives only the app's current results, already calculated and ranked, and is told to answer only from them and to say when the answer is missing. The app discards cut-off or refused answers and any answer naming an intersection ID that is in neither the data nor the question, and shows the ranked list instead. This lowers the risk but does not remove it: figures and reasoning in the answer are not checked automatically.
+Gemini receives only the app's current results, already calculated and ranked, and is told to answer only from them and to say when the answer is missing. The app discards cut-off or refused answers and any answer naming an intersection ID (anything shaped like the IDs in the data) that is in neither the data nor the question, and shows the ranked list instead. This lowers the risk but does not remove it: figures and reasoning in the answer are not checked automatically.
 
 **Name one mistake your AI coding tool made, and how you caught it.**
 After extending the requirements and plan, the tool gave them only in the chat and left `REQUIREMENTS.md` on the old version. I caught it when I opened the file and the changes were not there. The tool then updated the file.
