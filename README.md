@@ -60,6 +60,7 @@ curl -X POST http://127.0.0.1:8000/api/detections -H 'Content-Type: application/
 - **Zero vehicles in the window:** average 0 and `OK`. The sensor is reporting, so it is not `NO_DATA`.
 - **Order:** `CRITICAL`, `WARNING`, `NO_DATA`, `OK`. A silent sensor needs a check. Ties go to the longer wait, then more vehicles.
 - **Duplicate `event_id`:** the first valid row wins. A rejected row does not reserve its ID.
+- **`event_id` must be text:** `"7"` is accepted, the number `7` is rejected.
 - **Timestamps:** compared in UTC. No timezone means UTC. A date without a time is invalid.
 - **Numbers:** fractions are accepted. Blank, `NaN`, infinite, and values above 1,000,000,000 are rejected; the upper limit is our addition, to prevent overflow.
 - **Rows with extra columns** are rejected, because the values may have shifted.
@@ -73,6 +74,7 @@ curl -X POST http://127.0.0.1:8000/api/detections -H 'Content-Type: application/
 ## Known limitations
 
 - Added detections are kept in memory and are lost on restart. Run a single server process.
+- If a CSV file is missing the app does not start. Only invalid rows are tolerated.
 - A valid detection with a far-future timestamp moves "now" and turns the other intersections into `NO_DATA`. The rules define "now" this way, so it is accepted.
 - An open dashboard refreshes after its own changes, not when someone else adds a detection.
 - There is no login, so anyone who can reach the app can add data and use up the AI key's free quota.

@@ -81,6 +81,8 @@ def test_question_falls_back_when_ai_fails(client):
     assert "1. Main St & 1st Ave (INT-1, Phoenix): CRITICAL, 66.06s" in data["answer"]
     assert "Austin" not in data["answer"]
     assert client.post("/api/ask", json={"question": " "}).status_code == 400
+    assert client.post("/api/ask", json={"question": "x" * 500}).status_code == 200
+    assert client.post("/api/ask", json={"question": "x" * 501}).status_code == 400
 
 
 @pytest.mark.parametrize("question, listed, missing", [

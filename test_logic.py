@@ -51,6 +51,7 @@ def test_supplied_files():
     ({"avg_wait_seconds": ""}, "avg_wait_seconds is missing"),
     ({"avg_wait_seconds": "abc"}, "avg_wait_seconds must be a number"),
     ({"avg_wait_seconds": "NaN"}, "avg_wait_seconds must be a number"),
+    ({"vehicle_count": "1_000"}, "vehicle_count must be a number"),
     ({"vehicle_count": float("inf")}, "vehicle_count must be a number"),
     ({"vehicle_count": True}, "vehicle_count must be a number"),
     ({"vehicle_count": 10 ** 400}, "vehicle_count must be a number"),
@@ -91,6 +92,12 @@ def test_window_includes_exactly_60_minutes_ago_but_not_earlier():
     add_detection(store, row(event_id="edge", intersection_id="B", timestamp="2026-01-01T09:00:00Z"))
     add_detection(store, row(event_id="old", intersection_id="C", timestamp="2026-01-01T08:59:59Z"))
     assert {r["id"]: r["status"] for r in summarize(store)} == {"A": "OK", "B": "OK", "C": "NO_DATA"}
+
+
+def test_timestamp_without_a_timezone_is_utc():
+    store = make_store()
+    add_detection(store, row(timestamp="2026-01-01T10:00:00"))
+    assert get_now(store).isoformat() == "2026-01-01T10:00:00+00:00"
 
 
 def test_average_is_weighted_by_vehicle_count():
