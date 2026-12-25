@@ -16,6 +16,9 @@ load_dotenv(ROOT / ".env")  # GEMINI_API_KEY, optional
 
 
 async def read_json_object(request):
+    # Browsers let any website send text/plain here, but not JSON, so this blocks forged requests
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "Content-Type must be application/json")
     try:
         body = await request.json()
     except (ValueError, RecursionError):
@@ -75,7 +78,7 @@ def create_app():
         if not isinstance(question, str) or not question.strip():
             raise HTTPException(400, "Please type a question")
         if len(question) > 500:
-            raise HTTPException(400, "Please keep the question under 500 characters")
+            raise HTTPException(400, "Please keep the question to 500 characters or fewer")
         return await ai.answer(question.strip(), now_text(), logic.summarize(store))
 
     return app

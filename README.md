@@ -38,7 +38,7 @@ python -m pytest
 | Endpoint | What it does |
 |---|---|
 | `GET /api/intersections?city=Phoenix&status=CRITICAL` | Intersections, most urgent first. Both filters are optional. |
-| `POST /api/detections` | Adds a detection. Returns 201 with the updated intersection, 400 for malformed JSON, 422 for invalid data. |
+| `POST /api/detections` | Adds a detection. Returns 201 with the updated intersection, 400 for malformed JSON, 415 if the `Content-Type` is not JSON, 422 for invalid data. |
 | `GET /api/summary` | Row counts, rejection reasons, "now", and the status limits |
 | `POST /api/ask` | `{"question": "..."}`. `source` in the reply is `ai` or `fallback`. |
 
@@ -60,12 +60,14 @@ curl -X POST http://127.0.0.1:8000/api/detections -H 'Content-Type: application/
 - **Zero vehicles in the window:** average 0 and `OK`. The sensor is reporting, so it is not `NO_DATA`.
 - **Order:** `CRITICAL`, `WARNING`, `NO_DATA`, `OK`. A silent sensor needs a check. Ties go to the longer wait, then more vehicles.
 - **Duplicate `event_id`:** the first valid row wins. A rejected row does not reserve its ID.
-- **`event_id` must be text:** `"7"` is accepted, the number `7` is rejected.
+- **Text fields:** `event_id`, `intersection_id` and `timestamp` must be text. `"7"` is a valid `event_id`, the number `7` is not.
 - **Timestamps:** compared in UTC. No timezone means UTC. A date without a time is invalid.
 - **Numbers:** fractions are accepted. Blank, `NaN`, infinite, and values above 1,000,000,000 are rejected; the upper limit is our addition, to prevent overflow.
 - **Rows with extra columns** are rejected, because the values may have shifted.
+- **Quotes in the CSV:** each line is read on its own, so an unclosed quote rejects only that row. A quoted value cannot span lines.
 - **Rounding:** status uses the unrounded average, so 59.999 displays as 60.00 but is `WARNING`.
 - **Counts:** accepted and rejected cover the CSV. Detections added later are counted separately; rejected API calls are not counted.
+- **JSON only:** POST requests need `Content-Type: application/json`, so other websites cannot send forged requests from the operator's browser.
 - **Filters:** an unknown city returns an empty list, an unknown status returns 400.
 - **Dashboard:** "Handle first" follows the city filter but not the status filter. Bars share one scale, capped at 150 s, so one extreme reading does not flatten the rest.
 - **AI model:** `gemini-3.5-flash-lite`. It has a free tier and answered in about a second; `gemini-3.8-flash` and `gemini-3.6-flash` were overloaded or took longer than 8 seconds when tried.

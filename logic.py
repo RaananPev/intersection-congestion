@@ -11,7 +11,7 @@ MAX_NUMBER = 1e9  # far above any real reading; keeps the maths from overflowing
 # Most urgent first. A silent sensor (NO_DATA) needs a check, so it ranks above OK.
 STATUSES = ["CRITICAL", "WARNING", "NO_DATA", "OK"]
 NUMERIC_FIELDS = ["vehicle_count", "avg_wait_seconds"]
-# By default the csv module raises on a value over 128 KB, e.g. after an unclosed quote.
+# By default the csv module raises on a value over 128 KB.
 csv.field_size_limit(2**31 - 1)
 
 
@@ -116,19 +116,28 @@ def _add_intersection(store, raw):
 
 
 def _load_csv(store, path, id_column, add):
-    accepted = 0
-    with open(path, newline="", encoding="utf-8-sig", errors="replace") as f:
-        reader = csv.DictReader(f)
-        for raw in reader:
+    accepted, header = 0, None
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
+        for number, line in enumerate(f, 1):
+            line = line.rstrip("\n")
+            if not line.strip():
+                continue
+            if header is None:
+                header = next(csv.reader([line]))
+                continue
+            raw = {}
             try:
-                if None in raw:  # more values than headers: columns may have shifted
+                # Each line is parsed on its own, so a stray quote cannot swallow the rows after it
+                values = next(csv.reader([line], strict=True))
+                raw = dict(zip(header, values))
+                if len(values) > len(header):  # columns may have shifted
                     raise ValueError("too many columns")
                 add(store, raw)
                 accepted += 1
-            except ValueError as e:
+            except (ValueError, csv.Error) as e:
                 store.rejections.append({
-                    "file": path.name, "line": reader.line_num,
-                    "id": (raw.get(id_column) or "")[:50], "reason": str(e),
+                    "file": path.name, "line": number, "id": raw.get(id_column, "")[:50],
+                    "reason": "unclosed or misplaced quote" if isinstance(e, csv.Error) else str(e),
                 })
     return accepted
 

@@ -69,9 +69,17 @@ def test_new_detection_can_move_now_for_everyone(client):
     (rb'{"event_id":"X","intersection_id":"\ud800"}', 422, "unknown intersection '?'"),
 ])
 def test_bad_input_gets_a_clear_4xx(client, body, code, message):
-    response = client.post("/api/detections", content=body)
+    response = client.post("/api/detections", content=body, headers={"Content-Type": "application/json"})
     assert response.status_code == code
     assert message in response.json()["detail"]
+    assert client.get("/api/summary").json()["added"] == 0
+
+
+@pytest.mark.parametrize("content_type", ["text/plain", "application/x-www-form-urlencoded", None])
+def test_other_websites_cannot_send_forged_requests(client, content_type):
+    headers = {"Content-Type": content_type} if content_type else {}
+    for path, body in [("/api/detections", NEW), ("/api/ask", QUESTION)]:
+        assert client.post(path, content=json.dumps(body), headers=headers).status_code == 415
     assert client.get("/api/summary").json()["added"] == 0
 
 
@@ -150,6 +158,11 @@ def test_ai_answers_are_checked(monkeypatch, response, source):
     sent = json.loads(calls[0].content)["contents"][0]["parts"][0]["text"]
     assert '"average_wait_seconds": 66.06' in sent
     assert "test-key" not in str(calls[0].url)
+
+
+def test_invented_ids_are_found_in_any_id_format():
+    data = [{"id": "PHX-1"}, {"id": "Loop7b"}, {"id": "12"}]
+    assert ai._ids("Handle phx-99, then LOOP8B. Wait is 66.06 s.", data) == {"PHX-99", "LOOP8B"}
 
 
 def test_without_a_key_nothing_is_sent(monkeypatch):

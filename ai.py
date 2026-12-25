@@ -47,15 +47,18 @@ async def ask_gemini(question, now, intersections):
     if not text:
         raise RuntimeError("empty answer")
     # Last check against invented facts: any ID must come from the data or the question.
-    known = {i["id"].upper() for i in intersections} | set(_ids(question))
-    unknown = set(_ids(text)) - known
+    known = {i["id"].upper() for i in intersections} | _ids(question, intersections)
+    unknown = _ids(text, intersections) - known
     if unknown:
         raise RuntimeError(f"answer mentions unknown intersections {sorted(unknown)}")
     return text
 
 
-def _ids(text):
-    return re.findall(r"\bINT-\d+\b", text.upper())
+def _ids(text, intersections):
+    """Everything in the text shaped like an ID in the data: INT-1 also finds INT-99."""
+    shapes = {re.sub(r"\d+", lambda _: r"\d+", re.escape(i["id"].upper()))
+              for i in intersections if re.search("[A-Za-z]", i["id"])}  # a bare number is not a shape
+    return {match for shape in shapes for match in re.findall(rf"(?<!\w){shape}(?!\w)", text.upper())}
 
 
 def describe(item):
@@ -76,7 +79,7 @@ def fallback_answer(question, intersections):
     scope = " and ".join(cities + [i["id"] for i in single]) or (
         "all cities (your question names no city or intersection that is in the data)")
     lines = ["The AI assistant is unavailable, so this may not answer your question."]
-    unknown = sorted(set(_ids(question)) - {i["id"].upper() for i in intersections})
+    unknown = sorted(_ids(question, intersections) - {i["id"].upper() for i in intersections})
     if unknown:
         lines.append(f"Not in the data: {', '.join(unknown)}.")
     lines.append(f"Current priority order for {scope}:")

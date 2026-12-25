@@ -365,7 +365,11 @@ async function refresh(changedId) {
     [items, summary] = loaded;
     fillChoices(); render(changedId); renderData();
     show("load-error", "", true);
-  } catch (e) { if (request === latest) show("load-error", e.message, true); }
+  } catch (e) {
+    if (request !== latest) return;
+    show("load-error", summary ? e.message : `${e.message} Trying again every 5 seconds.`, true);
+    if (!summary) setTimeout(refresh, 5000);  // nothing on an empty page could trigger a reload
+  }
 }
 
 function onSubmit(formId, resultId, busyText, action) {

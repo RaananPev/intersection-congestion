@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -94,7 +95,19 @@ def test_window_includes_exactly_60_minutes_ago_but_not_earlier():
     assert {r["id"]: r["status"] for r in summarize(store)} == {"A": "OK", "B": "OK", "C": "NO_DATA"}
 
 
-def test_timestamp_without_a_timezone_is_utc():
+@pytest.fixture
+def far_from_utc(monkeypatch):
+    """Without this, reading a timestamp as local time would go unnoticed on a UTC machine."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("needs time.tzset")
+    monkeypatch.setenv("TZ", "TEST-3")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_timestamp_without_a_timezone_is_utc(far_from_utc):
     store = make_store()
     add_detection(store, row(timestamp="2026-01-01T10:00:00"))
     assert get_now(store).isoformat() == "2026-01-01T10:00:00+00:00"
@@ -170,3 +183,16 @@ def test_rejected_detection_does_not_move_now():
     with pytest.raises(ValueError):
         add_detection(store, row(event_id="2", timestamp="2030-01-01T10:00:00Z", vehicle_count=-1))
     assert get_now(store) == before
+
+
+def test_stray_quote_rejects_only_its_own_row(tmp_path):
+    (tmp_path / "i.csv").write_text('id,name,city\nA,"Main St, North",X\n')
+    (tmp_path / "d.csv").write_text(
+        "event_id,intersection_id,timestamp,vehicle_count,avg_wait_seconds\n"
+        '"1,A,2026-01-01T10:00:00Z,1,1\n'
+        "2,A,2026-01-01T10:00:00Z,1,1\n"
+        '"3",A,2026-01-01T10:00:00Z,1,1\n')
+    store = load_store(tmp_path / "i.csv", tmp_path / "d.csv")
+    assert store.intersections["A"]["name"] == "Main St, North"
+    assert list(store.detections) == ["2", "3"]
+    assert [(r["line"], r["reason"]) for r in store.rejections] == [(2, "unclosed or misplaced quote")]
