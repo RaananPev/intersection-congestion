@@ -119,3 +119,22 @@ def test_messy_csv_does_not_crash(tmp_path):
     store = load_store(tmp_path / "i.csv", tmp_path / "d.csv")
     assert store.csv_accepted == 1
     assert len(store.rejections) == 5
+
+
+def test_oversized_csv_value_does_not_crash(tmp_path):
+    (tmp_path / "i.csv").write_text("id,name,city\nA,Main,X\n")
+    (tmp_path / "d.csv").write_text(
+        "event_id,intersection_id,timestamp,vehicle_count,avg_wait_seconds\n"
+        "1,A,2026-01-01T10:00:00Z,1,1\n"
+        f"2,{'x' * 200_000},2026-01-01T10:00:00Z,1,1\n"
+        "3,A,2026-01-01T10:00:00Z,1,1\n")
+    store = load_store(tmp_path / "i.csv", tmp_path / "d.csv")
+    assert store.csv_accepted == 2
+    assert [r["id"] for r in store.rejections] == ["2"]
+    assert len(store.rejections[0]["reason"]) < 100
+
+
+def test_earliest_possible_timestamp_does_not_crash():
+    store = make_store()
+    add_detection(store, row(timestamp="0001-01-01T00:30:00Z"))
+    assert summarize(store)[0]["status"] == "OK"

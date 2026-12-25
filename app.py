@@ -61,7 +61,9 @@ def create_app():
         try:
             detection = logic.add_detection(store, body)
         except ValueError as e:
-            raise HTTPException(422, str(e)) from None
+            # Broken Unicode such as "\ud800" is valid JSON input but cannot be sent back
+            message = str(e).encode("utf-8", "replace").decode()
+            raise HTTPException(422, message) from None
         return next(i for i in logic.summarize(store) if i["id"] == detection.intersection_id)
 
     @app.post("/api/ask")

@@ -11,6 +11,8 @@ MAX_NUMBER = 1e9  # far above any real reading; keeps the maths from overflowing
 # Most urgent first. A silent sensor (NO_DATA) needs a check, so it ranks above OK.
 STATUSES = ["CRITICAL", "WARNING", "NO_DATA", "OK"]
 NUMERIC_FIELDS = ["vehicle_count", "avg_wait_seconds"]
+# By default the csv module raises on a value over 128 KB, e.g. after an unclosed quote.
+csv.field_size_limit(2**31 - 1)
 
 
 @dataclass
@@ -78,13 +80,13 @@ def add_detection(store, raw):
     if not event_id:
         problems.append("event_id is missing or not text")
     elif event_id in store.detections:
-        problems.append(f"duplicate event_id '{event_id}'")
+        problems.append(f"duplicate event_id '{event_id[:50]}'")
 
     intersection_id = _text(raw.get("intersection_id"))
     if not intersection_id:
         problems.append("intersection_id is missing or not text")
     elif intersection_id not in store.intersections:
-        problems.append(f"unknown intersection '{intersection_id}'")
+        problems.append(f"unknown intersection '{intersection_id[:50]}'")
 
     try:
         values["timestamp"] = _parse_timestamp(raw.get("timestamp"))
@@ -126,7 +128,7 @@ def _load_csv(store, path, id_column, add):
             except ValueError as e:
                 store.rejections.append({
                     "file": path.name, "line": reader.line_num,
-                    "id": raw.get(id_column) or "", "reason": str(e),
+                    "id": (raw.get(id_column) or "")[:50], "reason": str(e),
                 })
     return accepted
 
@@ -155,7 +157,7 @@ def summarize(store):
     now = get_now(store)
     recent = {key: [] for key in store.intersections}
     for d in store.detections.values():
-        if now - WINDOW <= d.timestamp:
+        if now - d.timestamp <= WINDOW:
             recent[d.intersection_id].append(d)
 
     results = []

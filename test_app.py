@@ -63,6 +63,7 @@ def test_new_detection_can_move_now_for_everyone(client):
     (b"[]", 400, "JSON object"), (b"{}", 422, "event_id is missing"),
     (b'{"event_id":"X","intersection_id":"INT-1","timestamp":"2026-12-20T09:00:00Z",'
      b'"vehicle_count":NaN,"avg_wait_seconds":1}', 422, "vehicle_count must be a number"),
+    (rb'{"event_id":"X","intersection_id":"\ud800"}', 422, "unknown intersection '?'"),
 ])
 def test_bad_input_gets_a_clear_4xx(client, body, code, message):
     response = client.post("/api/detections", content=body)
