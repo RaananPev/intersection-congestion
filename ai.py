@@ -1,12 +1,14 @@
-"""Answers operator questions with Claude, or with a plain ranked list if Claude is unavailable."""
+"""Answers operator questions with Google Gemini, or with a plain ranked list if it is unavailable."""
 import asyncio
 import json
 import logging
+import os
 import re
 
-import anthropic
+import httpx
 
-MODEL = "claude-opus-5-6"
+MODEL = "gemini-3.5-flash-lite"  # free tier, and answers in about a second; larger free models often timed out
+URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
 TIMEOUT_SECONDS = 8
 
 SYSTEM = """You help a city traffic operator decide which intersections to handle first.
@@ -22,20 +24,26 @@ so its congestion is unknown.
 - Reply in at most four short sentences of plain text, without Markdown."""
 
 
-async def ask_claude(question, now, intersections):
-    """Returns Claude's answer, or raises."""
+async def ask_gemini(question, now, intersections):
+    """Returns Gemini's answer, or raises."""
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY is not set")
     data = json.dumps({"data_time": now, "window_minutes": 60, "intersections": intersections})
-    async with anthropic.AsyncAnthropic(max_retries=0) as client:
-        response = await client.messages.create(
-            model=MODEL,
-            max_tokens=2000,
-            output_config={"effort": "low"},  # short lookup, and the operator is waiting
-            system=SYSTEM,
-            messages=[{"role": "user", "content": f"Data:\n{data}\n\nOperator's question:\n{question}"}],
-        )
-    if response.stop_reason != "end_turn":
-        raise RuntimeError(f"stopped with {response.stop_reason}")
-    text = "".join(b.text for b in response.content if b.type == "text").strip()
+    async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
+        response = await client.post(URL, headers={"x-goog-api-key": key}, json={
+            "systemInstruction": {"parts": [{"text": SYSTEM}]},
+            "contents": [{"role": "user", "parts": [
+                {"text": f"Data:\n{data}\n\nOperator's question:\n{question}"}]}],
+            # short lookup, and the operator is waiting
+            "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}},
+        })
+    response.raise_for_status()
+    candidate = response.json()["candidates"][0]  # missing if Gemini blocked the question
+    if candidate.get("finishReason") != "STOP":  # cut off or refused
+        raise RuntimeError(f"stopped with {candidate.get('finishReason')}")
+    text = "".join(part.get("text", "") for part in candidate["content"]["parts"]
+                   if not part.get("thought")).strip()
     if not text:
         raise RuntimeError("empty answer")
     # Last check against invented facts: any ID must come from the data or the question.
@@ -57,21 +65,27 @@ def describe(item):
 
 
 def fallback_answer(question, intersections):
-    """No AI: rank the cities named in the question, or everything if none is recognised."""
-    cities = {i["city"] for i in intersections
-              if re.search(rf"\b{re.escape(i['city'])}\b", question, re.IGNORECASE)}
-    chosen = [i for i in intersections if not cities or i["city"] in cities]
-    scope = " and ".join(sorted(cities)) if cities else (
-        "all cities (your question names no city that is in the data)")
-    lines = [f"{n}. {describe(i)}" for n, i in enumerate(chosen, 1)]
-    return "\n".join([
-        "The AI assistant is unavailable, so this may not answer your question.",
-        f"Current priority order for {scope}:", *lines])
+    """No AI: rank the cities and intersections the question names, or everything if it names none."""
+    def named(text):
+        return re.search(rf"(?<!\w){re.escape(text)}(?!\w)", question, re.IGNORECASE)
+
+    cities = sorted({i["city"] for i in intersections if named(i["city"])})
+    single = [i for i in intersections
+              if i["city"] not in cities and (named(i["id"]) or named(i["name"]))]
+    chosen = [i for i in intersections if i["city"] in cities or i in single] or intersections
+    scope = " and ".join(cities + [i["id"] for i in single]) or (
+        "all cities (your question names no city or intersection that is in the data)")
+    lines = ["The AI assistant is unavailable, so this may not answer your question."]
+    unknown = sorted(set(_ids(question)) - {i["id"].upper() for i in intersections})
+    if unknown:
+        lines.append(f"Not in the data: {', '.join(unknown)}.")
+    lines.append(f"Current priority order for {scope}:")
+    return "\n".join(lines + [f"{n}. {describe(i)}" for n, i in enumerate(chosen, 1)])
 
 
 async def answer(question, now, intersections):
     try:
-        text = await asyncio.wait_for(ask_claude(question, now, intersections), TIMEOUT_SECONDS)
+        text = await asyncio.wait_for(ask_gemini(question, now, intersections), TIMEOUT_SECONDS)
         return {"source": "ai", "answer": text}
     except Exception as e:  # whatever goes wrong with the AI, the operator still gets the ranking
         logging.getLogger("uvicorn.error").warning("AI fallback used: %s: %.200s", type(e).__name__, e)

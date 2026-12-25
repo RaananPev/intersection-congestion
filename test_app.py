@@ -1,7 +1,9 @@
 import asyncio
+import json
 import time
-from types import SimpleNamespace
+from functools import partial
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -17,7 +19,7 @@ QUESTION = {"question": "Which intersection in Phoenix should I handle first, an
 def client(monkeypatch):
     async def unavailable(*args):
         raise RuntimeError("tests never call the real AI")
-    monkeypatch.setattr(ai, "ask_claude", unavailable)
+    monkeypatch.setattr(ai, "ask_gemini", unavailable)
     return TestClient(create_app())
 
 
@@ -81,48 +83,76 @@ def test_question_falls_back_when_ai_fails(client):
     assert client.post("/api/ask", json={"question": " "}).status_code == 400
 
 
+@pytest.mark.parametrize("question, listed, missing", [
+    ("Why is int-3 a warning?", ["INT-3"], None),
+    ("Is Oak St & 5th Ave busy?", ["INT-2"], None),
+    ("Compare INT-4 with Phoenix", ["INT-1", "INT-4", "INT-2"], None),
+    ("Is INT-9 worse than INT-1?", ["INT-1"], "INT-9"),
+    ("What about INT-12?", ["INT-1", "INT-3", "INT-4", "INT-2", "INT-5"], "INT-12"),
+])
+def test_fallback_lists_what_the_question_names(client, question, listed, missing):
+    answer = client.post("/api/ask", json={"question": question}).json()["answer"]
+    rows = [line for line in answer.splitlines() if line[0].isdigit()]
+    assert [next(f"INT-{n}" for n in range(1, 6) if f"(INT-{n}," in row) for row in rows] == listed
+    assert (f"Not in the data: {missing}." in answer) if missing else ("Not in the data" not in answer)
+
+
 def test_question_falls_back_when_ai_is_slow(client, monkeypatch):
     async def slow(*args):
         await asyncio.sleep(30)
-    monkeypatch.setattr(ai, "ask_claude", slow)
+    monkeypatch.setattr(ai, "ask_gemini", slow)
     monkeypatch.setattr(ai, "TIMEOUT_SECONDS", 0.05)
     start = time.monotonic()
     assert client.post("/api/ask", json=QUESTION).json()["source"] == "fallback"
     assert time.monotonic() - start < 5
 
 
-def fake_claude(monkeypatch, text, stop_reason="end_turn"):
-    """Replaces the SDK client; returns the list of requests it receives."""
-    calls = []
+def fake_gemini(monkeypatch, *responses):
+    """Answers the app's web requests with the given responses; returns the requests it receives."""
+    calls, queue = [], list(responses)
 
-    class Client:
-        def __init__(self, **kwargs):
-            self.messages = self
+    def handle(request):
+        calls.append(request)
+        return queue.pop(0)
 
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            pass
-
-        async def create(self, **kwargs):
-            calls.append(kwargs)
-            return SimpleNamespace(stop_reason=stop_reason, content=[SimpleNamespace(type="text", text=text)])
-
-    monkeypatch.setattr(ai.anthropic, "AsyncAnthropic", Client)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(ai.httpx, "AsyncClient",
+                        partial(httpx.AsyncClient, transport=httpx.MockTransport(handle)))
     return calls
 
 
-@pytest.mark.parametrize("text, stop_reason, source", [
-    ("Handle INT-1 first.", "end_turn", "ai"),
-    ("INT-9 is not in the data.", "end_turn", "ai"),  # the question names INT-9
-    ("Handle INT-77 first.", "end_turn", "fallback"),
-    ("Handle INT-1", "max_tokens", "fallback"),
-    ("", "refusal", "fallback"),
+def gemini_reply(text, reason="STOP"):
+    parts = [{"text": "Thinking about INT-88", "thought": True}, {"text": text}]
+    return httpx.Response(200, json={"candidates": [{"content": {"parts": parts}, "finishReason": reason}]})
+
+
+@pytest.mark.parametrize("response, source", [
+    (gemini_reply("Handle INT-1 first."), "ai"),
+    (gemini_reply("INT-9 is not in the data."), "ai"),  # the question names INT-9
+    (gemini_reply("Handle INT-77 first."), "fallback"),
+    (gemini_reply("Handle INT-1", "MAX_TOKENS"), "fallback"),
+    (gemini_reply(""), "fallback"),
+    (httpx.Response(200, json={"promptFeedback": {"blockReason": "SAFETY"}}), "fallback"),
+    (httpx.Response(200, text="<html>"), "fallback"),
+    (httpx.Response(200, json=[]), "fallback"),
+    (httpx.Response(400), "fallback"),  # wrong key
+    (httpx.Response(429), "fallback"),  # free limit reached
+    (httpx.Response(503), "fallback"),
 ])
-def test_ai_answers_are_checked(monkeypatch, text, stop_reason, source):
-    calls = fake_claude(monkeypatch, text, stop_reason)
+def test_ai_answers_are_checked(monkeypatch, response, source):
+    calls = fake_gemini(monkeypatch, response)
     client = TestClient(create_app())
-    response = client.post("/api/ask", json={"question": "Is INT-9 worse than INT-1?"})
-    assert response.json()["source"] == source
-    assert '"average_wait_seconds": 66.06' in calls[0]["messages"][0]["content"]
+    data = client.post("/api/ask", json={"question": "Is INT-9 worse than INT-1?"}).json()
+    assert data["source"] == source
+    assert "INT-88" not in data["answer"]
+    sent = json.loads(calls[0].content)["contents"][0]["parts"][0]["text"]
+    assert '"average_wait_seconds": 66.06' in sent
+    assert "test-key" not in str(calls[0].url)
+
+
+def test_without_a_key_nothing_is_sent(monkeypatch):
+    calls = fake_gemini(monkeypatch)
+    monkeypatch.setenv("GEMINI_API_KEY", " ")
+    client = TestClient(create_app())
+    assert client.post("/api/ask", json=QUESTION).json()["source"] == "fallback"
+    assert calls == []

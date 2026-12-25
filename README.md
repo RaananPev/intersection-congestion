@@ -16,17 +16,18 @@ uvicorn app:app
 
 Open http://127.0.0.1:8000.
 
-**AI answers (optional).** Without credentials the question box shows a ranked list instead.
-To turn AI answers on, do one of these in the same terminal before starting the app:
+**AI answers (optional).** Without a key the question box shows a ranked list instead.
+To turn AI answers on, create a free Google Gemini key in [Google AI Studio](https://aistudio.google.com),
+put it in a file named `.env` in this folder, and restart the app. Git ignores this file.
 
-```bash
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+GEMINI_API_KEY=your-key
 ```
 
-With AI on, each question and the current results are sent to Anthropic's API, which bills your account.
-The model used, Claude Opus 5.6, requires 30-day data retention.
+With AI on, each question and the current results are sent to Google. On the free tier,
+Google may use them to improve its products.
 
-**Tests** (no credentials needed, and they never call the real AI):
+**Tests** (no key needed, and they never call the real AI):
 
 ```bash
 python -m pytest
@@ -50,7 +51,7 @@ curl -X POST http://127.0.0.1:8000/api/detections -H 'Content-Type: application/
 
 - `logic.py`: validation, time window, status, ranking
 - `app.py`: startup and API
-- `ai.py`: Claude call, checks and fallback
+- `ai.py`: Gemini call, checks and fallback
 - `static/index.html`: dashboard
 - `test_logic.py`, `test_app.py`: tests
 
@@ -66,6 +67,7 @@ curl -X POST http://127.0.0.1:8000/api/detections -H 'Content-Type: application/
 - **Counts:** accepted and rejected cover the CSV. Detections added later are counted separately; rejected API calls are not counted.
 - **Filters:** an unknown city returns an empty list, an unknown status returns 400.
 - **Dashboard:** "Handle first" follows the city filter but not the status filter. Bars share one scale, capped at 150 s, so one extreme reading does not flatten the rest.
+- **AI model:** `gemini-3.5-flash-lite`. It has a free tier and answered in about a second; `gemini-3.8-flash` and `gemini-3.6-flash` were overloaded or took longer than 8 seconds when tried.
 - **Slow AI:** after 8 seconds, with no retries, the operator gets the ranked list.
 
 ## Known limitations
@@ -73,14 +75,15 @@ curl -X POST http://127.0.0.1:8000/api/detections -H 'Content-Type: application/
 - Added detections are kept in memory and are lost on restart. Run a single server process.
 - A valid detection with a far-future timestamp moves "now" and turns the other intersections into `NO_DATA`. The rules define "now" this way, so it is accepted.
 - An open dashboard refreshes after its own changes, not when someone else adds a detection.
-- There is no login, so anyone who can reach the app can add data and use the AI credentials.
-- AI answers were tested with a stand-in for Claude, not the live service. The fallback was tested for real.
-- The fallback recognises only city names. It says it may not answer the question.
+- There is no login, so anyone who can reach the app can add data and use up the AI key's free quota.
+- The automated tests use a stand-in for Gemini. Ten questions were also checked by hand against the live service, including ones the data cannot answer.
+- The free tier has request limits. When they are reached, the operator gets the ranked list.
+- The fallback recognises only city names, intersection names and IDs. It says it may not answer the question.
 
 ## Short answers
 
 **How did you make sure the AI feature does not invent facts?**
-Claude receives only the app's current results, already calculated and ranked, and is told to answer only from them and to say when the answer is missing. The app discards cut-off or refused answers and any answer naming an intersection ID that is in neither the data nor the question, and shows the ranked list instead. This lowers the risk but does not remove it: figures and reasoning in the answer are not checked automatically.
+Gemini receives only the app's current results, already calculated and ranked, and is told to answer only from them and to say when the answer is missing. The app discards cut-off or refused answers and any answer naming an intersection ID that is in neither the data nor the question, and shows the ranked list instead. This lowers the risk but does not remove it: figures and reasoning in the answer are not checked automatically.
 
 **Name one mistake your AI coding tool made, and how you caught it.**
 After extending the requirements and plan, the tool gave them only in the chat and left `REQUIREMENTS.md` on the old version. I caught it when I opened the file and the changes were not there. The tool then updated the file.

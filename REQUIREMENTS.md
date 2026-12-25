@@ -22,8 +22,8 @@
 - [x] 11. New-detection form; dashboard updates without an app restart
 
 **E. AI**
-- [ ] 12. Question box; answers based only on the app's current data
-- [ ] 13. Says so when the data does not contain the answer
+- [x] 12. Question box; answers based only on the app's current data
+- [x] 13. Says so when the data does not contain the answer
 - [x] 14. AI slow, failing or without a key: the rest of the app works and the user gets a useful fallback
 
 **F. Quality**
@@ -104,7 +104,7 @@ Traps in the data:
 |---|---|
 | `logic.py` | validation, time window, status, sorting |
 | `app.py` | loads CSVs, API routes, serves the page |
-| `ai.py` | Claude call and fallback |
+| `ai.py` | Gemini call and fallback |
 | `static/index.html` | table, filters, form, rejections, question box |
 | `test_app.py` | tests |
 | `README.md`, `requirements.txt`, `.gitignore` | docs and setup |
@@ -112,7 +112,7 @@ Traps in the data:
 1. **Logic and tests:** build `logic.py` and check it against the expected results above.
 2. **Working end to end:** API and dashboard, including filters, form and rejections. Commit.
 3. **Question box, fallback first:** without AI, return the ranked list for any city named in the question, labeled as a non-AI answer.
-4. **Add Claude:** send only the current results, with instructions to say when the answer isn't there. Any error or timeout uses the fallback. Commit.
+4. **Add the AI service (Gemini):** send only the current results, with instructions to say when the answer isn't there. Any error or timeout uses the fallback. Commit.
 5. **Finish:** write the README, follow it in a clean environment, test the page. Final commit.
 
 **Skipping:** login, database, maps, charts, live updates, Docker and deployment.

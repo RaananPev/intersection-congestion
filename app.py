@@ -4,6 +4,7 @@ Handlers are async and never pause while changing data, so no locks are needed (
 """
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 
@@ -11,6 +12,7 @@ import ai
 import logic
 
 ROOT = Path(__file__).parent
+load_dotenv(ROOT / ".env")  # GEMINI_API_KEY, optional
 
 
 async def read_json_object(request):
