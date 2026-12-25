@@ -40,6 +40,7 @@ def test_summary(client):
     data = client.get("/api/summary").json()
     assert (data["accepted"], data["rejected"], data["added"]) == (9, 5, 0)
     assert len(data["rejections"]) == 5
+    assert data["thresholds"] == {"warning": 35, "critical": 60}
 
 
 def test_valid_detection_updates_results_immediately(client):

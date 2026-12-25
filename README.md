@@ -38,7 +38,7 @@ python -m pytest
 |---|---|
 | `GET /api/intersections?city=Phoenix&status=CRITICAL` | Intersections, most urgent first. Both filters are optional. |
 | `POST /api/detections` | Adds a detection. Returns 201 with the updated intersection, 400 for malformed JSON, 422 for invalid data. |
-| `GET /api/summary` | Row counts, rejection reasons, and "now" |
+| `GET /api/summary` | Row counts, rejection reasons, "now", and the status limits |
 | `POST /api/ask` | `{"question": "..."}`. `source` in the reply is `ai` or `fallback`. |
 
 ```bash
@@ -65,6 +65,7 @@ curl -X POST http://127.0.0.1:8000/api/detections -H 'Content-Type: application/
 - **Rounding:** status uses the unrounded average, so 59.999 displays as 60.00 but is `WARNING`.
 - **Counts:** accepted and rejected cover the CSV. Detections added later are counted separately; rejected API calls are not counted.
 - **Filters:** an unknown city returns an empty list, an unknown status returns 400.
+- **Dashboard:** "Handle first" follows the city filter but not the status filter. Bars share one scale, capped at 150 s, so one extreme reading does not flatten the rest.
 - **Slow AI:** after 8 seconds, with no retries, the operator gets the ranked list.
 
 ## Known limitations

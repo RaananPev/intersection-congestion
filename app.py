@@ -53,6 +53,7 @@ def create_app():
             "rejections": store.rejections,
             "cities": sorted({i["city"] for i in store.intersections.values()}),
             "statuses": logic.STATUSES,
+            "thresholds": {"warning": logic.WARNING_AT, "critical": logic.CRITICAL_AT},
         }
 
     @app.post("/api/detections", status_code=201)

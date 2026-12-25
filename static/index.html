@@ -3,91 +3,210 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Intersection congestion</title>
 <style>
-  body { font: 16px/1.5 system-ui, sans-serif; color: #1c2430; background: #f5f6f8; margin: 0; }
-  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
-  h1 { font-size: 1.6rem; margin: 0; }
-  h2 { font-size: 1.1rem; margin: 0 0 12px; }
-  section { background: #fff; border: 1px solid #d9dde3; border-radius: 8px; padding: 16px; margin-top: 16px; }
-  .scroll { overflow-x: auto; }
+  :root {
+    --page: #e9edef; --panel: #fff; --ink: #1b2328; --soft: #55626b; --line: #d3dade; --field: #84919a;
+    --track: #edf1f3; --accent: #0b5c8a; --on-accent: #fff; --flash: #dcecf5;
+    --CRITICAL: #c4281c; --WARNING: #d98e00; --OK: #2a8a4c; --NO_DATA: #6b7780; --error: #b32217;
+    /* DIN faces are the ones used on road signs; every fallback is a system font */
+    --sign: "DIN Alternate", Bahnschrift, "Roboto Condensed", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #12181c; --panel: #1b2328; --ink: #edf1f3; --soft: #a5b1b9; --line: #344049; --field: #74828c;
+      --track: #263037; --accent: #7cc3ea; --on-accent: #0d1a22; --flash: #21404f;
+      --CRITICAL: #e5484d; --WARNING: #c98d12; --OK: #23855a; --NO_DATA: #93a0a9; --error: #ff8f84;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 8px 24px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font: 700 1.5rem/1.2 var(--sign); }
+  h2 { font: 700 1.15rem/1.3 var(--sign); }
+  .soft { color: var(--soft); }
+  .small { font-size: .875rem; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; margin-top: 16px; align-items: start; }
+  .stack { display: grid; gap: 16px; min-width: 0; }
+  section { background: var(--panel); border-radius: 6px; padding: 18px 20px; min-width: 0; }
+  svg.sign { width: 1.25em; height: 1.25em; flex: none; }
+
+  #first { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 18px; align-items: center; }
+  #first svg.sign { width: 64px; height: 64px; }
+  #first .place { font: 700 1.9rem/1.15 var(--sign); overflow-wrap: anywhere; }
+  #first .figure { font: 700 3rem/1 var(--sign); text-align: right; white-space: nowrap; }
+  #first .figure small { display: block; font: .875rem/1.4 system-ui, sans-serif; color: var(--soft); }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; margin-bottom: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { display: inline-flex; align-items: center; gap: 7px; background: none; color: var(--ink); border-color: var(--line); }
+  .chips button[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .chips b { font-variant-numeric: tabular-nums; }
+
   table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e6e9ed; }
-  th { font-size: .85rem; color: #566072; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
-  .badge { padding: 2px 10px; border-radius: 4px; font-weight: 600; font-size: .85rem; white-space: nowrap; }
-  .CRITICAL { background: #b42318; color: #fff; }
-  .WARNING { background: #ffc94d; color: #3d2a00; }
-  .OK { background: #1b7a43; color: #fff; }
-  .NO_DATA { background: #5b6575; color: #fff; }
-  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-  label { display: grid; gap: 4px; font-size: .85rem; color: #566072; }
-  input, select, button { font: inherit; padding: 8px 10px; border: 1px solid #9aa3b0; border-radius: 6px; background: #fff; color: #1c2430; box-sizing: border-box; max-width: 100%; }
-  button { background: #1d4ed8; border-color: #1d4ed8; color: #fff; cursor: pointer; }
+  th, td { text-align: left; padding: 0 12px 0 0; border-bottom: 1px solid var(--line); }
+  th { font-size: .8125rem; font-weight: 600; color: var(--soft); vertical-align: bottom; padding-bottom: 6px; }
+  #list td { height: 60px; }
+  #list tr { transition: background-color 1.2s; }
+  #list tr.changed { background: var(--flash); transition: none; }
+  .rank { width: 36px; font: 700 1.15rem var(--sign); text-align: center; }
+  .state { width: 122px; }
+  .state span { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: .875rem; white-space: nowrap; }
+  .name { width: 30%; font-weight: 600; }
+  .name small { display: block; font-weight: 400; color: var(--soft); font-size: .875rem; }
+  .count { width: 74px; text-align: right; padding-right: 4px; font-variant-numeric: tabular-nums; }
+  .wait > div { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; height: 100%; }
+  .wait output { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .track { position: relative; height: 60px; }
+  .track::before { content: ""; position: absolute; inset: 23px 0; background: var(--track); border-radius: 0 4px 4px 0; }
+  .bar { position: absolute; left: 0; top: 23px; height: 14px; border-radius: 0 4px 4px 0; }
+  .limit { position: absolute; top: 0; bottom: -1px; width: 0; border-left: 1px dashed var(--soft); }
+  .scale { position: relative; height: 34px; }
+  /* Labels sit on either side of the two lines, so they cannot collide */
+  .scale span { position: absolute; bottom: 0; padding-left: 5px; line-height: 1.2; }
+  .scale span:first-child { transform: translateX(-100%); padding: 0 5px 0 0; text-align: right; }
+  .none { color: var(--soft); font-size: .875rem; }
+
+  label { display: grid; gap: 4px; font-size: .875rem; color: var(--soft); min-width: 0; }
+  input, select, button { font: inherit; font-size: 1rem; padding: 8px 10px; border: 1px solid var(--field); border-radius: 5px; background: var(--panel); color: var(--ink); min-width: 0; }
+  input, form select { width: 100%; }
+  button { cursor: pointer; }
   button:disabled { opacity: .6; cursor: default; }
-  .grow { flex: 1 1 280px; }
-  .muted { color: #566072; }
-  .error { color: #b42318; }
-  .message { margin: 12px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .go { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  form { display: grid; gap: 12px; margin-top: 10px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
+  .examples { display: grid; gap: 2px; justify-items: start; margin-top: 10px; }
+  .examples button { border: 0; padding: 4px 0; background: none; color: var(--accent); font-size: .875rem; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+  .message { margin-top: 12px; white-space: pre-line; overflow-wrap: anywhere; }
   .message:empty { display: none; }
+  .error { color: var(--error); }
+  #load-error { font-weight: 600; }
+
+  #rejections td { padding: 8px 12px 8px 0; vertical-align: top; overflow-wrap: anywhere; }
+  #data table { margin-top: 12px; }
+  #data .key { white-space: nowrap; }
+  #data .id { min-width: 56px; }
+  #limits-note { display: none; }
+
+  @media (max-width: 1180px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    .stack { display: contents; }
+    #data { order: 1; }  /* after the question box and form */
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 16px 12px 32px; }
+    section { padding: 16px; }
+    #first { grid-template-columns: auto minmax(0, 1fr); }
+    #first svg.sign { width: 44px; height: 44px; }
+    #first .place { font-size: 1.5rem; }
+    #first .figure { grid-column: 2; text-align: left; font-size: 2.25rem; margin-top: 6px; }
+    .board thead { display: none; }
+    #list tr { display: grid; grid-template-columns: 22px minmax(0, 1fr) 104px; gap: 4px 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    #list td { height: auto; width: auto; padding: 0; border: 0; }
+    #list .rank { text-align: left; grid-row: 1; }
+    #list .name { grid-column: 2; grid-row: 1; }
+    #list .state { grid-column: 3; grid-row: 1; text-align: right; }
+    #limits-note { display: block; }
+    #list .wait { grid-column: 2; grid-row: 2; }
+    #list .count { grid-column: 3; grid-row: 2; align-self: center; }
+    #list .count::after { content: " vehicles"; color: var(--soft); font-size: .875rem; }
+    #list .empty { grid-column: 1 / -1; }
+    .track { height: 30px; }
+    .track::before { inset: 8px 0; }
+    .bar { top: 8px; }
+    #data .file { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { #list tr { transition: none; } }
 </style>
 </head>
 <body>
-<main>
-  <h1>Intersection congestion</h1>
-  <div class="muted" id="now"></div>
+<!-- One sign shape per status, so it can be read without colour -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="s-CRITICAL" viewBox="0 0 24 24"><path fill="var(--CRITICAL)" d="M7.4 1h9.2L23 7.4v9.2L16.6 23H7.4L1 16.6V7.4z"/><path stroke="#fff" stroke-width="2.6" stroke-linecap="round" d="M12 6.5v6.7M12 17.4v.1"/></symbol>
+  <symbol id="s-WARNING" viewBox="0 0 24 24"><path fill="var(--WARNING)" stroke="var(--WARNING)" stroke-width="2" stroke-linejoin="round" d="M12 2.5 22.5 21h-21z"/><path stroke="#1b2328" stroke-width="2.4" stroke-linecap="round" d="M12 9v5M12 17.8v.1"/></symbol>
+  <symbol id="s-NO_DATA" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.8" fill="none" stroke="var(--NO_DATA)" stroke-width="2.2" stroke-dasharray="4.2 3.5"/><path stroke="var(--NO_DATA)" stroke-width="2.6" stroke-linecap="round" d="M8 12h8"/></symbol>
+  <symbol id="s-OK" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="var(--OK)"/><path fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m7 12.4 3.4 3.4L17 9"/></symbol>
+</svg>
+
+<div class="wrap">
+  <header>
+    <h1>Intersection congestion</h1>
+    <p class="soft" id="now"></p>
+  </header>
   <p class="message error" id="load-error" role="alert"></p>
 
-  <section>
-    <div class="row">
-      <label>City <select id="city"><option value="">All cities</option></select></label>
-      <label>Status <select id="status"><option value="">All statuses</option></select></label>
-    </div>
-    <div class="scroll">
-      <table>
-        <thead><tr><th>Status</th><th>Intersection</th><th>City</th><th class="num">Average wait</th><th class="num">Vehicles</th></tr></thead>
-        <tbody id="intersections"></tbody>
-      </table>
-    </div>
-  </section>
+  <div class="layout">
+    <main class="stack">
+      <section id="first" aria-live="polite"></section>
 
-  <section>
-    <h2>Ask about the current data</h2>
-    <form class="row" id="ask">
-      <label class="grow">Question
-        <input name="question" maxlength="500" placeholder="Which intersection in Phoenix should I handle first, and why?">
-      </label>
-      <button>Ask</button>
-    </form>
-    <p class="message" id="answer" role="status"></p>
-  </section>
+      <section>
+        <div class="filters">
+          <label>City <select id="city"><option value="">All cities</option></select></label>
+          <div class="chips" id="status" role="group" aria-label="Filter by status"></div>
+        </div>
+        <p class="soft small" id="limits-note"></p>
+        <table class="board">
+          <thead><tr>
+            <th class="rank"><abbr title="Priority across all cities, most urgent first">#</abbr></th>
+            <th class="state">Status</th><th class="name">Intersection</th>
+            <th class="wait"><div><span>Average wait</span><div class="scale" id="scale"></div></div></th>
+            <th class="count">Vehicles</th>
+          </tr></thead>
+          <tbody id="list"></tbody>
+        </table>
+      </section>
 
-  <section>
-    <h2>Add a detection</h2>
-    <form class="row" id="add">
-      <label>Event ID <input name="event_id" size="10"></label>
-      <label>Intersection <select name="intersection_id" id="intersection"></select></label>
-      <label>Timestamp (UTC unless it has an offset) <input name="timestamp" size="24"></label>
-      <label>Vehicle count <input name="vehicle_count" inputmode="decimal" size="8"></label>
-      <label>Average wait (seconds) <input name="avg_wait_seconds" inputmode="decimal" size="8"></label>
-      <button>Add</button>
-    </form>
-    <p class="message" id="add-result" role="status"></p>
-  </section>
+      <section id="data">
+        <h2>Sensor data quality</h2>
+        <p id="counts"></p>
+        <table id="rejected-table" hidden>
+          <thead><tr><th class="file">File</th><th>Line</th><th>ID</th><th>Why it was rejected</th></tr></thead>
+          <tbody id="rejections"></tbody>
+        </table>
+      </section>
+    </main>
 
-  <section>
-    <h2>Loaded data</h2>
-    <div id="counts"></div>
-    <div class="scroll">
-      <table>
-        <thead><tr><th>File</th><th>Line</th><th>ID</th><th>Reason rejected</th></tr></thead>
-        <tbody id="rejections"></tbody>
-      </table>
-    </div>
-  </section>
-</main>
+    <aside class="stack">
+      <section>
+        <h2>Ask about the current data</h2>
+        <form id="ask">
+          <label>Question <input name="question" maxlength="500" autocomplete="off"></label>
+          <button class="go">Ask</button>
+        </form>
+        <div class="examples" id="examples"></div>
+        <p class="message" id="answer" role="status"></p>
+      </section>
+
+      <section>
+        <h2>Add a detection</h2>
+        <form id="add">
+          <label>Event ID <input name="event_id" maxlength="100" autocomplete="off"></label>
+          <label>Intersection <select name="intersection_id" id="intersection"></select></label>
+          <label>Timestamp (UTC unless it has an offset) <input name="timestamp" autocomplete="off"></label>
+          <div class="pair">
+            <label>Vehicle count <input name="vehicle_count" inputmode="decimal" autocomplete="off"></label>
+            <label>Average wait (s) <input name="avg_wait_seconds" inputmode="decimal" autocomplete="off"></label>
+          </div>
+          <button class="go">Add detection</button>
+        </form>
+        <p class="message" id="add-result" role="status"></p>
+      </section>
+    </aside>
+  </div>
+</div>
 <script>
 const $ = id => document.getElementById(id);
+const label = status => status.replace("_", " ");
+const compact = new Intl.NumberFormat("en", {notation: "compact", maximumFractionDigits: 1});
+const seconds = value => `${value < 10000 ? value.toFixed(2) : compact.format(value)} s`;
+const count = value => value < 1e6 ? value.toLocaleString("en") : compact.format(value);
+const MAX_SCALE = 150;  // one extreme reading must not flatten every other bar
+
+let items = [], summary = null, statusFilter = "", latest = 0;
 
 async function api(path, body) {
   let response;
@@ -100,46 +219,152 @@ async function api(path, body) {
   return data;
 }
 
-// textContent everywhere, so submitted text can never run as HTML
-function addRow(body, cells) {
-  const row = body.insertRow();
-  for (const {text, className, badge} of cells) {
-    const cell = row.insertCell();
-    if (className) cell.className = className;
-    const target = badge ? cell.appendChild(document.createElement("span")) : cell;
-    if (badge) target.className = `badge ${badge}`;
-    target.textContent = text;
-  }
+// Text is only ever added as text nodes, so submitted text can never run as HTML
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children);
+  return node;
 }
-
-function addOption(select, value, text = value) { select.add(new Option(text, value)); }
+function sign(status) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  svg.setAttribute("class", "sign");
+  svg.setAttribute("aria-hidden", "true");
+  use.setAttribute("href", `#s-${status}`);
+  svg.append(use);
+  return svg;
+}
 function show(id, text, isError = false) {
   $(id).textContent = text;
   $(id).classList.toggle("error", isError);
 }
+function at(node, left) { node.style.left = `${left}%`; return node; }
 
-let latest = 0;
-async function refresh() {
+const inCity = () => items.filter(i => !$("city").value || i.city === $("city").value);
+const visible = () => inCity().filter(i => !statusFilter || i.status === statusFilter);
+
+function renderFirst() {
+  const top = inCity()[0], city = $("city").value;
+  if (!top) return $("first").replaceChildren(el("p", "soft", "No intersections loaded"));
+  const {warning, critical} = summary.thresholds;
+  const [heading, reason] = {
+    CRITICAL: ["Handle first", `Waits of ${critical} s or more are critical.`],
+    WARNING: ["Handle first", `Nothing is critical. Waits of ${warning} s or more are a warning.`],
+    NO_DATA: ["Check this sensor first", "No valid detections in the last 60 minutes, so its congestion is unknown."],
+    OK: ["Nothing urgent", `Every wait is below ${warning} s. This is the longest.`],
+  }[top.status];
+  const text = el("div", "",
+    el("h2", "", city ? `${heading} in ${city}` : heading),
+    el("p", "place", top.name),
+    el("p", "soft", `${top.id}, ${top.city}. ${reason}`));
+  const nodes = [sign(top.status), text];
+  if (top.average_wait_seconds !== null) nodes.push(el("p", "figure", seconds(top.average_wait_seconds),
+    el("small", "", `average wait, ${count(top.total_vehicles)} vehicles`)));
+  $("first").replaceChildren(...nodes);
+}
+
+function renderChips() {
+  const pool = inCity();
+  // Update in place so keyboard focus stays on the button that was pressed
+  if (!$("status").children.length) for (const status of ["", ...summary.statuses]) {
+    const button = el("button", "", ...(status ? [sign(status)] : []), status ? label(status) : "All", el("b"));
+    button.type = "button";
+    button.dataset.status = status;
+    button.addEventListener("click", () => { statusFilter = statusFilter === status ? "" : status; render(); });
+    $("status").append(button);
+  }
+  for (const button of $("status").children) {
+    const status = button.dataset.status;
+    button.setAttribute("aria-pressed", String(status === statusFilter));
+    button.querySelector("b").textContent = pool.filter(i => !status || i.status === status).length;
+  }
+}
+
+function renderList(changedId) {
+  const {warning, critical} = summary.thresholds;
+  // The scale covers every intersection, so bars keep their length when filters change
+  const longest = Math.max(critical * 1.5, ...items.map(i => i.average_wait_seconds ?? 0));
+  const max = Math.min(longest, MAX_SCALE);
+  const limits = [[warning, "warning"], [critical, "critical"]];
+  $("scale").replaceChildren(...limits.map(([value, name]) =>
+    at(el("span", "", `${value} s`, el("br"), name), value / max * 100)));
+
+  $("limits-note").textContent = `Dashed lines: warning at ${warning} s, critical at ${critical} s`;
+
+  const rows = visible().map(i => {
+    let wait;
+    if (i.average_wait_seconds === null) wait = el("span", "none", "No detections in the last 60 minutes");
+    else {
+      const bar = el("div", "bar");
+      bar.style.width = `${Math.min(i.average_wait_seconds / max, 1) * 100}%`;
+      bar.style.background = `var(--${i.status})`;
+      wait = el("div", "", el("output", "", seconds(i.average_wait_seconds)),
+        el("div", "track", bar, ...limits.map(([value]) => at(el("i", "limit"), value / max * 100))));
+    }
+    const row = el("tr", i.id === changedId ? "changed" : "",
+      el("td", "rank", String(items.indexOf(i) + 1)),
+      el("td", "state", el("span", "", sign(i.status), label(i.status))),
+      el("td", "name", i.name, el("small", "", `${i.id}, ${i.city}`)),
+      el("td", "wait", wait),
+      el("td", "count", count(i.total_vehicles)));
+    if (i.id === changedId) setTimeout(() => row.classList.remove("changed"), 2500);
+    return row;
+  });
+  if (!rows.length) {
+    const cell = el("td", "empty soft", "No intersections match these filters");
+    cell.colSpan = 5;
+    rows.push(el("tr", "", cell));
+  }
+  $("list").replaceChildren(...rows);
+}
+
+function renderData() {
+  $("now").textContent = summary.now
+    ? `Last 60 minutes of data, up to ${summary.now.replace("T", " ").replace("Z", " UTC")}` : "No valid detections yet";
+  $("counts").textContent = `Detections: ${summary.accepted} rows accepted, ${summary.rejected} rejected`
+    + (summary.added ? `, ${summary.added} added since startup` : "");
+  $("rejected-table").hidden = !summary.rejections.length;
+  $("rejections").replaceChildren(...summary.rejections.map(r => el("tr", "",
+    el("td", "file key", r.file), el("td", "", String(r.line)), el("td", "id", r.id || "–"), el("td", "", r.reason))));
+}
+
+function fillChoices() {  // runs once, on the first successful load
+  if ($("intersection").options.length) return;
+  summary.cities.forEach(c => $("city").add(new Option(c, c)));
+  [...items].sort((a, b) => a.id.localeCompare(b.id, undefined, {numeric: true}))
+    .forEach(i => $("intersection").add(new Option(`${i.id}: ${i.name}`, i.id)));
+  $("add").elements.timestamp.value = summary.now || "";
+}
+
+function renderExamples() {
+  const city = $("city").value || items[0]?.city;
+  const questions = ["Which intersections have no recent data?"];
+  if (city) questions.unshift(`Which intersection in ${city} should I handle first, and why?`);
+  $("examples").replaceChildren(...questions.map(text => {
+    const button = el("button", "", text);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      $("ask").elements.question.value = text;
+      $("ask").requestSubmit($("ask").querySelector("button"));
+    });
+    return button;
+  }));
+}
+
+function render(changedId) {
+  if (!summary) return;
+  renderFirst(); renderChips(); renderList(changedId); renderExamples();
+}
+
+async function refresh(changedId) {
   const request = ++latest;
   try {
-    const query = new URLSearchParams({city: $("city").value, status: $("status").value});
-    const [items, summary] = await Promise.all([api(`/api/intersections?${query}`), api("/api/summary")]);
-    if (request !== latest) return;  // a newer filter choice is already loading
-    const body = $("intersections");
-    body.replaceChildren();
-    for (const i of items) addRow(body, [
-      {text: i.status.replace("_", " "), badge: i.status}, {text: `${i.name} (${i.id})`}, {text: i.city},
-      {text: i.average_wait_seconds === null ? "–" : `${i.average_wait_seconds.toFixed(2)} s`, className: "num"},
-      {text: i.total_vehicles, className: "num"}]);
-    if (!items.length) addRow(body, [{text: "No matches"}]);
-    $("now").textContent = summary.now ? `60 minutes up to ${summary.now}` : "No valid detections yet";
-    $("counts").textContent = `Detections: ${summary.accepted} rows accepted, ${summary.rejected} rejected`
-      + (summary.added ? `, ${summary.added} added since startup` : "");
-    $("rejections").replaceChildren();
-    for (const r of summary.rejections)
-      addRow($("rejections"), [{text: r.file}, {text: r.line}, {text: r.id || "–"}, {text: r.reason}]);
-    show("load-error", "");
-    return summary;
+    const loaded = await Promise.all([api("/api/intersections"), api("/api/summary")]);
+    if (request !== latest) return;  // a newer refresh is already running
+    [items, summary] = loaded;
+    fillChoices(); render(changedId); renderData();
+    show("load-error", "", true);
   } catch (e) { if (request === latest) show("load-error", e.message, true); }
 }
 
@@ -147,6 +372,7 @@ function onSubmit(formId, resultId, busyText, action) {
   $(formId).addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.target, button = form.querySelector("button");
+    if (button.disabled) return;
     button.disabled = true;
     show(resultId, busyText);
     try { show(resultId, await action(Object.fromEntries(new FormData(form)), form)); }
@@ -158,26 +384,16 @@ function onSubmit(formId, resultId, busyText, action) {
 onSubmit("add", "add-result", "Adding…", async (values, form) => {
   const i = await api("/api/detections", values);
   form.elements.event_id.value = "";
-  await refresh();
-  return `Added ${values.event_id.trim()}. ${i.name} is now ${i.status.replace("_", " ")}.`;
+  await refresh(i.id);
+  const hidden = visible().some(v => v.id === i.id) ? "" : " Your filters are hiding it.";
+  return `Added ${values.event_id.trim()}. ${i.name} is now ${label(i.status)}.${hidden}`;
 });
 onSubmit("ask", "answer", "Thinking…", async values => {
   const result = await api("/api/ask", values);
   return result.source === "ai" ? `AI answer: ${result.answer}` : result.answer;
 });
-$("city").addEventListener("change", refresh);
-$("status").addEventListener("change", refresh);
-
-(async () => {
-  const summary = await refresh();
-  if (!summary) return;
-  summary.cities.forEach(c => addOption($("city"), c));
-  summary.statuses.forEach(s => addOption($("status"), s, s.replace("_", " ")));
-  $("add").elements.timestamp.value = summary.now || "";
-  const all = await api("/api/intersections");
-  all.sort((a, b) => a.id.localeCompare(b.id, undefined, {numeric: true}));
-  all.forEach(i => addOption($("intersection"), i.id, `${i.id}: ${i.name}`));
-})().catch(e => show("load-error", e.message, true));
+$("city").addEventListener("change", () => summary ? render() : refresh());
+refresh();
 </script>
 </body>
 </html>
