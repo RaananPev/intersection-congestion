@@ -138,3 +138,28 @@ def test_earliest_possible_timestamp_does_not_crash():
     store = make_store()
     add_detection(store, row(timestamp="0001-01-01T00:30:00Z"))
     assert summarize(store)[0]["status"] == "OK"
+
+
+def test_ranking_uses_the_unrounded_average():
+    store = make_store("A", "B")
+    add_detection(store, row(event_id="1", intersection_id="A", vehicle_count=50, avg_wait_seconds=70.001))
+    add_detection(store, row(event_id="2", intersection_id="B", vehicle_count=1, avg_wait_seconds=70.004))
+    assert [r["id"] for r in summarize(store)] == ["B", "A"]
+
+
+@pytest.mark.parametrize("other_count, average, vehicles", [(2, 10, 2), (0, 0, 0)])
+def test_zero_vehicle_detection_has_no_weight(other_count, average, vehicles):
+    store = make_store()
+    add_detection(store, row(event_id="1", vehicle_count=0, avg_wait_seconds=500))
+    add_detection(store, row(event_id="2", vehicle_count=other_count, avg_wait_seconds=10))
+    result = summarize(store)[0]
+    assert (result["status"], result["average_wait_seconds"], result["total_vehicles"]) == ("OK", average, vehicles)
+
+
+def test_rejected_detection_does_not_move_now():
+    store = make_store()
+    add_detection(store, row())
+    before = get_now(store)
+    with pytest.raises(ValueError):
+        add_detection(store, row(event_id="2", timestamp="2030-01-01T10:00:00Z", vehicle_count=-1))
+    assert get_now(store) == before

@@ -160,7 +160,7 @@ def summarize(store):
         if now - d.timestamp <= WINDOW:
             recent[d.intersection_id].append(d)
 
-    results = []
+    results, exact_wait = [], {}
     for key, info in store.intersections.items():
         rows = recent[key]
         vehicles = sum(d.vehicle_count for d in rows)
@@ -172,6 +172,7 @@ def summarize(store):
             total_wait = sum(d.avg_wait_seconds * d.vehicle_count for d in rows)
             # round() here only removes float noise such as 59.99999999999999
             average = round(total_wait / vehicles, 9)
+        exact_wait[key] = average or 0
         results.append({
             **info,
             "status": status_for(average),
@@ -179,5 +180,5 @@ def summarize(store):
             "total_vehicles": int(vehicles) if vehicles == int(vehicles) else round(vehicles, 2),
         })
     results.sort(key=lambda r: (
-        STATUSES.index(r["status"]), -(r["average_wait_seconds"] or 0), -r["total_vehicles"], r["id"]))
+        STATUSES.index(r["status"]), -exact_wait[r["id"]], -r["total_vehicles"], r["id"]))
     return results
