@@ -1,0 +1,88 @@
+# Intersection congestion
+
+A small web app that loads traffic sensor data, works out the status of each intersection,
+and helps an operator decide what to handle first.
+
+## Run it
+
+Needs Python 3.11 or newer.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app:app
+```
+
+Open http://127.0.0.1:8000.
+
+**AI answers (optional).** Without credentials the question box shows a ranked list instead.
+To turn AI answers on, do one of these in the same terminal before starting the app:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+With AI on, each question and the current results are sent to Anthropic's API, which bills your account.
+The model used, Claude Opus 5.6, requires 30-day data retention.
+
+**Tests** (no credentials needed, and they never call the real AI):
+
+```bash
+python -m pytest
+```
+
+## API
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/intersections?city=Phoenix&status=CRITICAL` | Intersections, most urgent first. Both filters are optional. |
+| `POST /api/detections` | Adds a detection. Returns 201 with the updated intersection, 400 for malformed JSON, 422 for invalid data. |
+| `GET /api/summary` | Row counts, rejection reasons, and "now" |
+| `POST /api/ask` | `{"question": "..."}`. `source` in the reply is `ai` or `fallback`. |
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/detections -H 'Content-Type: application/json' \
+  -d '{"event_id":"N1","intersection_id":"INT-4","timestamp":"2026-12-20T09:00:00Z","vehicle_count":10,"avg_wait_seconds":90}'
+```
+
+## Files
+
+- `logic.py`: validation, time window, status, ranking
+- `app.py`: startup and API
+- `ai.py`: Claude call, checks and fallback
+- `static/index.html`: dashboard
+- `test_logic.py`, `test_app.py`: tests
+
+## Decisions
+
+- **Zero vehicles in the window:** average 0 and `OK`. The sensor is reporting, so it is not `NO_DATA`.
+- **Order:** `CRITICAL`, `WARNING`, `NO_DATA`, `OK`. A silent sensor needs a check. Ties go to the longer wait, then more vehicles.
+- **Duplicate `event_id`:** the first valid row wins. A rejected row does not reserve its ID.
+- **Timestamps:** compared in UTC. No timezone means UTC. A date without a time is invalid.
+- **Numbers:** fractions are accepted. Blank, `NaN`, infinite, and values above 1,000,000,000 are rejected; the upper limit is our addition, to prevent overflow.
+- **Rows with extra columns** are rejected, because the values may have shifted.
+- **Rounding:** status uses the unrounded average, so 59.999 displays as 60.00 but is `WARNING`.
+- **Counts:** accepted and rejected cover the CSV. Detections added later are counted separately; rejected API calls are not counted.
+- **Filters:** an unknown city returns an empty list, an unknown status returns 400.
+- **Slow AI:** after 8 seconds, with no retries, the operator gets the ranked list.
+
+## Known limitations
+
+- Added detections are kept in memory and are lost on restart. Run a single server process.
+- A valid detection with a far-future timestamp moves "now" and turns the other intersections into `NO_DATA`. The rules define "now" this way, so it is accepted.
+- An open dashboard refreshes after its own changes, not when someone else adds a detection.
+- There is no login, so anyone who can reach the app can add data and use the AI credentials.
+- AI answers were tested with a stand-in for Claude, not the live service. The fallback was tested for real.
+- The fallback recognises only city names. It says it may not answer the question.
+
+## Short answers
+
+**How did you make sure the AI feature does not invent facts?**
+Claude receives only the app's current results, already calculated and ranked, and is told to answer only from them and to say when the answer is missing. The app discards cut-off or refused answers and any answer naming an intersection ID that is in neither the data nor the question, and shows the ranked list instead. This lowers the risk but does not remove it: figures and reasoning in the answer are not checked automatically.
+
+**Name one mistake your AI coding tool made, and how you caught it.**
+After extending the requirements and plan, the tool gave them only in the chat and left `REQUIREMENTS.md` on the old version. I caught it when I opened the file and the changes were not there. The tool then updated the file.
+
+**What would you change before running this for 1,000 intersections?**
+Store detections in a database indexed by intersection and time, and drop old ones from memory, because every request now rescans all detections. Add paging and live updates to the dashboard, plus login and a check on future timestamps so one bad sensor cannot blank the whole board. Send the AI only the relevant intersections instead of the full list.

@@ -3,57 +3,57 @@
 ## Checklist (1-20 use the same numbers as Task.md; 21-32 are the submission rule and implicit requirements)
 
 **A. Data**
-- [ ] 1. Load `intersections.csv` and `detections.csv` at startup
-- [ ] 2. Reject invalid rows without crashing. Valid means: unique `event_id`, known intersection, valid timestamp, and non-negative numbers in `vehicle_count` and `avg_wait_seconds`
-- [ ] 3. Show accepted count, rejected count, and the reason for each rejection
+- [x] 1. Load `intersections.csv` and `detections.csv` at startup
+- [x] 2. Reject invalid rows without crashing. Valid means: unique `event_id`, known intersection, valid timestamp, and non-negative numbers in `vehicle_count` and `avg_wait_seconds`
+- [x] 3. Show accepted count, rejected count, and the reason for each rejection
 
 **B. Logic**
-- [ ] 4. "Now" = latest valid detection timestamp (not the system clock); use only the 60 minutes up to and including it
-- [ ] 5. Average wait per intersection, weighted by `vehicle_count`
-- [ ] 6. Status: `CRITICAL` >= 60; `WARNING` >= 35 and < 60; `OK` < 35; `NO_DATA` = no valid detections in the window
+- [x] 4. "Now" = latest valid detection timestamp (not the system clock); use only the 60 minutes up to and including it
+- [x] 5. Average wait per intersection, weighted by `vehicle_count`
+- [x] 6. Status: `CRITICAL` >= 60; `WARNING` >= 35 and < 60; `OK` < 35; `NO_DATA` = no valid detections in the window
 
 **C. API**
-- [ ] 7. `GET /api/intersections`: all intersections with status, average wait, total vehicles; filter by city and status
-- [ ] 8. `POST /api/detections`: same validation rules; invalid gives 4xx with a clear message; valid updates results immediately
+- [x] 7. `GET /api/intersections`: all intersections with status, average wait, total vehicles; filter by city and status
+- [x] 8. `POST /api/detections`: same validation rules; invalid gives 4xx with a clear message; valid updates results immediately
 
 **D. Dashboard**
-- [ ] 9. All intersections, most urgent first, one color per status
-- [ ] 10. City and status filters
-- [ ] 11. New-detection form; dashboard updates without an app restart
+- [x] 9. All intersections, most urgent first, one color per status
+- [x] 10. City and status filters
+- [x] 11. New-detection form; dashboard updates without an app restart
 
 **E. AI**
 - [ ] 12. Question box; answers based only on the app's current data
 - [ ] 13. Says so when the data does not contain the answer
-- [ ] 14. AI slow, failing or without a key: the rest of the app works and the user gets a useful fallback
+- [x] 14. AI slow, failing or without a key: the rest of the app works and the user gets a useful fallback
 
 **F. Quality**
-- [ ] 15. At least 6 automated tests covering validation and status logic
-- [ ] 16. README: run instructions, decisions, known limitations
-- [ ] 17. No secrets in the code
+- [x] 15. At least 6 automated tests covering validation and status logic
+- [x] 16. README: run instructions, decisions, known limitations
+- [x] 17. No secrets in the code
 
 **G. README answers (2-3 sentences each)**
-- [ ] 18. How the AI feature is kept from inventing facts
-- [ ] 19. One mistake the AI coding tool made, and how you caught it (must be real, so note it while building)
-- [ ] 20. What to change before running 1,000 intersections
+- [x] 18. How the AI feature is kept from inventing facts
+- [x] 19. One mistake the AI coding tool made, and how you caught it (must be real, so note it while building)
+- [x] 20. What to change before running 1,000 intersections
 
 **Submission and constraints**
-- [ ] 21. Git repository that runs by following the README (there are no commits yet)
+- [x] 21. Git repository that runs by following the README
 - 60 minutes; any language or framework; AI tools allowed
 - Scored on how many requirements work and how fast
 - Unclear points: decide, and document in the README
 
 **Implicit requirements**
-- [ ] 22. Compare timestamps in UTC (E07 uses `+02:00`)
-- [ ] 23. Handle zero total vehicles without dividing by zero (E12)
-- [ ] 24. Reject blank, `NaN` and infinite numbers (E13 is blank)
-- [ ] 25. List intersections even when they have no recent data (INT-4)
-- [ ] 26. CSV loading and POST share one validation function
-- [ ] 27. Malformed JSON or missing fields also return a clear 4xx
-- [ ] 28. A POST can move "now", so recalculate every intersection
-- [ ] 29. Set a timeout on the AI call, and don't let it block other requests
-- [ ] 30. Show form errors to the user, and escape submitted text
-- [ ] 31. Tests run without an API key
-- [ ] 32. `.gitignore` for `.venv`, `.idea` and `.env`; pinned dependencies
+- [x] 22. Compare timestamps in UTC (E07 uses `+02:00`)
+- [x] 23. Handle zero total vehicles without dividing by zero (E12)
+- [x] 24. Reject blank, `NaN` and infinite numbers (E13 is blank)
+- [x] 25. List intersections even when they have no recent data (INT-4)
+- [x] 26. CSV loading and POST share one validation function
+- [x] 27. Malformed JSON or missing fields also return a clear 4xx
+- [x] 28. A POST can move "now", so recalculate every intersection
+- [x] 29. Set a timeout on the AI call, and don't let it block other requests
+- [x] 30. Show form errors to the user, and escape submitted text
+- [x] 31. Tests run without an API key
+- [x] 32. `.gitignore` for `.venv`, `.idea` and `.env`; pinned dependencies
 
 ## Expected results from the supplied data
 Worked out by hand from the CSVs; use as test expectations.

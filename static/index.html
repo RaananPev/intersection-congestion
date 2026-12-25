@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intersection congestion</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; color: #1c2430; background: #f5f6f8; margin: 0; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  section { background: #fff; border: 1px solid #d9dde3; border-radius: 8px; padding: 16px; margin-top: 16px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e6e9ed; }
+  th { font-size: .85rem; color: #566072; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .badge { padding: 2px 10px; border-radius: 4px; font-weight: 600; font-size: .85rem; white-space: nowrap; }
+  .CRITICAL { background: #b42318; color: #fff; }
+  .WARNING { background: #ffc94d; color: #3d2a00; }
+  .OK { background: #1b7a43; color: #fff; }
+  .NO_DATA { background: #5b6575; color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  label { display: grid; gap: 4px; font-size: .85rem; color: #566072; }
+  input, select, button { font: inherit; padding: 8px 10px; border: 1px solid #9aa3b0; border-radius: 6px; background: #fff; color: #1c2430; box-sizing: border-box; max-width: 100%; }
+  button { background: #1d4ed8; border-color: #1d4ed8; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  .grow { flex: 1 1 280px; }
+  .muted { color: #566072; }
+  .error { color: #b42318; }
+  .message { margin: 12px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+  .message:empty { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Intersection congestion</h1>
+  <div class="muted" id="now"></div>
+  <p class="message error" id="load-error" role="alert"></p>
+
+  <section>
+    <div class="row">
+      <label>City <select id="city"><option value="">All cities</option></select></label>
+      <label>Status <select id="status"><option value="">All statuses</option></select></label>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Status</th><th>Intersection</th><th>City</th><th class="num">Average wait</th><th class="num">Vehicles</th></tr></thead>
+        <tbody id="intersections"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Ask about the current data</h2>
+    <form class="row" id="ask">
+      <label class="grow">Question
+        <input name="question" maxlength="500" placeholder="Which intersection in Phoenix should I handle first, and why?">
+      </label>
+      <button>Ask</button>
+    </form>
+    <p class="message" id="answer" role="status"></p>
+  </section>
+
+  <section>
+    <h2>Add a detection</h2>
+    <form class="row" id="add">
+      <label>Event ID <input name="event_id" size="10"></label>
+      <label>Intersection <select name="intersection_id" id="intersection"></select></label>
+      <label>Timestamp (UTC unless it has an offset) <input name="timestamp" size="24"></label>
+      <label>Vehicle count <input name="vehicle_count" inputmode="decimal" size="8"></label>
+      <label>Average wait (seconds) <input name="avg_wait_seconds" inputmode="decimal" size="8"></label>
+      <button>Add</button>
+    </form>
+    <p class="message" id="add-result" role="status"></p>
+  </section>
+
+  <section>
+    <h2>Loaded data</h2>
+    <div id="counts"></div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>File</th><th>Line</th><th>ID</th><th>Reason rejected</th></tr></thead>
+        <tbody id="rejections"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+
+async function api(path, body) {
+  let response;
+  try {
+    response = await fetch(path, body && {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  } catch { throw new Error("Cannot reach the app. Check that it is still running."); }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.detail || `Request failed (${response.status})`);
+  return data;
+}
+
+// textContent everywhere, so submitted text can never run as HTML
+function addRow(body, cells) {
+  const row = body.insertRow();
+  for (const {text, className, badge} of cells) {
+    const cell = row.insertCell();
+    if (className) cell.className = className;
+    const target = badge ? cell.appendChild(document.createElement("span")) : cell;
+    if (badge) target.className = `badge ${badge}`;
+    target.textContent = text;
+  }
+}
+
+function addOption(select, value, text = value) { select.add(new Option(text, value)); }
+function show(id, text, isError = false) {
+  $(id).textContent = text;
+  $(id).classList.toggle("error", isError);
+}
+
+let latest = 0;
+async function refresh() {
+  const request = ++latest;
+  try {
+    const query = new URLSearchParams({city: $("city").value, status: $("status").value});
+    const [items, summary] = await Promise.all([api(`/api/intersections?${query}`), api("/api/summary")]);
+    if (request !== latest) return;  // a newer filter choice is already loading
+    const body = $("intersections");
+    body.replaceChildren();
+    for (const i of items) addRow(body, [
+      {text: i.status.replace("_", " "), badge: i.status}, {text: `${i.name} (${i.id})`}, {text: i.city},
+      {text: i.average_wait_seconds === null ? "–" : `${i.average_wait_seconds.toFixed(2)} s`, className: "num"},
+      {text: i.total_vehicles, className: "num"}]);
+    if (!items.length) addRow(body, [{text: "No matches"}]);
+    $("now").textContent = summary.now ? `60 minutes up to ${summary.now}` : "No valid detections yet";
+    $("counts").textContent = `Detections: ${summary.accepted} rows accepted, ${summary.rejected} rejected`
+      + (summary.added ? `, ${summary.added} added since startup` : "");
+    $("rejections").replaceChildren();
+    for (const r of summary.rejections)
+      addRow($("rejections"), [{text: r.file}, {text: r.line}, {text: r.id || "–"}, {text: r.reason}]);
+    show("load-error", "");
+    return summary;
+  } catch (e) { if (request === latest) show("load-error", e.message, true); }
+}
+
+function onSubmit(formId, resultId, busyText, action) {
+  $(formId).addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.target, button = form.querySelector("button");
+    button.disabled = true;
+    show(resultId, busyText);
+    try { show(resultId, await action(Object.fromEntries(new FormData(form)), form)); }
+    catch (e) { show(resultId, e.message, true); }
+    finally { button.disabled = false; }
+  });
+}
+
+onSubmit("add", "add-result", "Adding…", async (values, form) => {
+  const i = await api("/api/detections", values);
+  form.elements.event_id.value = "";
+  await refresh();
+  return `Added ${values.event_id.trim()}. ${i.name} is now ${i.status.replace("_", " ")}.`;
+});
+onSubmit("ask", "answer", "Thinking…", async values => {
+  const result = await api("/api/ask", values);
+  return result.source === "ai" ? `AI answer: ${result.answer}` : result.answer;
+});
+$("city").addEventListener("change", refresh);
+$("status").addEventListener("change", refresh);
+
+(async () => {
+  const summary = await refresh();
+  if (!summary) return;
+  summary.cities.forEach(c => addOption($("city"), c));
+  summary.statuses.forEach(s => addOption($("status"), s, s.replace("_", " ")));
+  $("add").elements.timestamp.value = summary.now || "";
+  const all = await api("/api/intersections");
+  all.sort((a, b) => a.id.localeCompare(b.id, undefined, {numeric: true}));
+  all.forEach(i => addOption($("intersection"), i.id, `${i.id}: ${i.name}`));
+})().catch(e => show("load-error", e.message, true));
+</script>
+</body>
+</html>
